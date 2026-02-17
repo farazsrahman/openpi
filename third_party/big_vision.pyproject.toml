@@ -1,0 +1,38 @@
+# Copy this file to third_party/big_vision/pyproject.toml after
+# git submodule update --init --recursive (upstream big_vision has no pyproject).
+[project]
+name = "big_vision"
+version = "0.0.1"
+description = "Big Vision: A codebase for training large-scale vision models."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.26",
+    "absl-py",
+    "clu",
+    "distrax",
+    "editdistance",
+    "einops",
+    "flax",
+    "optax",
+    "flaxformer",
+    "overrides",
+    "protobuf",
+    "sentencepiece",
+    "tensorflow-cpu",
+    "tfds-nightly",
+    "tensorflow-text",
+    "tensorflow-gan",
+    "psutil",
+    "pycocoevalcap",
+    "panopticapi",
+    "scienceplots"
+]
+
+[tool.setuptools]
+packages = ["big_vision"]
+
+[tool.uv.sources]
+clu = { git = "https://github.com/google/CommonLoopUtils" }
+flaxformer = { git = "https://github.com/google/flaxformer" }
+panopticapi = { git = "https://github.com/akolesnikoff/panopticapi.git", rev = "mute" }
