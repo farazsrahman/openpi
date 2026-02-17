@@ -1,3 +1,13 @@
+# Faraz Notes
+
+Using Docker. see `Dockerfile`
+
+```bash
+docker build -t openpi .
+docker run --rm -it --gpus all -v "$PWD":/workspace openpi bash
+```
+Makefile includes these commands so `make build` and `make run` also work. 
+
 # openpi
 
 openpi holds open-source models and packages for robotics, published by the [Physical Intelligence team](https://www.physicalintelligence.company/).
@@ -41,6 +51,9 @@ git clone --recurse-submodules git@github.com:Physical-Intelligence/openpi.git
 # Or if you already cloned the repo:
 git submodule update --init --recursive
 ```
+
+If you use the big_vision dependency (e.g. vision_benchmarks), copy its pyproject into the submodule once:  
+`cp third_party/big_vision.pyproject.toml third_party/big_vision/pyproject.toml`
 
 We use [uv](https://docs.astral.sh/uv/) to manage Python dependencies. See the [uv installation instructions](https://docs.astral.sh/uv/getting-started/installation/) to set it up. Once uv is installed, run the following to set up the environment:
 
