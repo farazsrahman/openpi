@@ -72,6 +72,41 @@ class MlpBlock(nn.Module):
         return nn.Dense(d, dtype=self.dtype_mm, **inits)(x)
 
 
+class MultiHeadAttention(nn.Module):
+    """MHSA with parameter layout identical to nn.MultiHeadDotProductAttention.
+
+    Returns both the attended output and the per-head softmax attention weights,
+    enabling downstream explainability methods (e.g. attention rollout).
+    Parameter names ("query", "key", "value", "out") match Flax's built-in module
+    so pre-trained checkpoint weights load without modification.
+    """
+
+    num_heads: int
+    dtype_mm: str = "float32"
+
+    @nn.compact
+    def __call__(self, x, deterministic=True):  # noqa: FBT002
+        B, L, D = x.shape
+        head_dim = D // self.num_heads
+        kernel_init = nn.initializers.xavier_uniform()
+
+        # Project Q, K, V — axis/feature layout matches nn.MultiHeadDotProductAttention.
+        q = nn.DenseGeneral(features=(self.num_heads, head_dim), axis=-1, dtype=self.dtype_mm, kernel_init=kernel_init, name="query")(x)
+        k = nn.DenseGeneral(features=(self.num_heads, head_dim), axis=-1, dtype=self.dtype_mm, kernel_init=kernel_init, name="key")(x)
+        v = nn.DenseGeneral(features=(self.num_heads, head_dim), axis=-1, dtype=self.dtype_mm, kernel_init=kernel_init, name="value")(x)
+
+        # Attention weights: (B, num_heads, L, L). Softmax in float32 for numerical stability.
+        # Scale query before einsum to match nn.MultiHeadDotProductAttention's computation order.
+        q = q / jnp.sqrt(float(head_dim))
+        attn = jnp.einsum("bqhd,bkhd->bhqk", q, k)
+        attn = jax.nn.softmax(attn.astype(jnp.float32), axis=-1).astype(self.dtype_mm)
+
+        x_out = jnp.einsum("bhqk,bkhd->bqhd", attn, v)
+        x_out = nn.DenseGeneral(features=D, axis=(-2, -1), dtype=self.dtype_mm, kernel_init=kernel_init, name="out")(x_out)
+
+        return x_out, attn  # attn: (B, num_heads, L, L)
+
+
 class Encoder1DBlock(nn.Module):
     """Single transformer encoder block (MHSA + MLP)."""
 
@@ -85,12 +120,13 @@ class Encoder1DBlock(nn.Module):
         out = {}
         x = sharding.activation_sharding_constraint(x)
         y = nn.LayerNorm(dtype=self.dtype_mm)(x)
-        y = out["sa"] = nn.MultiHeadDotProductAttention(
+        y, attn_weights = MultiHeadAttention(
             num_heads=self.num_heads,
-            kernel_init=nn.initializers.xavier_uniform(),
-            deterministic=deterministic,
-            dtype=self.dtype_mm,
-        )(y, y)
+            dtype_mm=self.dtype_mm,
+            name="MultiHeadDotProductAttention_0",  # preserves checkpoint parameter namespace
+        )(y, deterministic)
+        out["sa"] = y
+        out["attn_weights"] = attn_weights  # (B, num_heads, L, L)
         y = sharding.activation_sharding_constraint(y)
         y = nn.Dropout(rate=self.dropout)(y, deterministic)
         x = out["+sa"] = x + y
@@ -145,6 +181,8 @@ class Encoder(nn.Module):
             )(x, deterministic)
             for lyr in range(self.depth):
                 out[f"block{lyr:02d}"] = jax.tree.map(lambda o, lyr=lyr: o[lyr], scan_out)
+            # NOTE: nn.scan stacks outputs as (num_layers, B, ...) not (B, num_layers, ...).
+            out["attn_weights"] = scan_out["attn_weights"]  # (num_layers, B, num_heads, L, L)
         else:
             # Input Encoder
             for lyr in range(self.depth):

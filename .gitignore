@@ -1,3 +1,11 @@
+# debug trajectory data for
+recorded_trajectories/
+
+# generated plot outputs
+explainability/out/*.png
+rollout_plot.png
+attention_heatmap.png
+
 # Data directories.
 assets/
 checkpoints/
